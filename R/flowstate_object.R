@@ -34,7 +34,8 @@ flowstate_object <- function(fcs.file.path, parameter.fix = NULL){
   ##
   type.transform <- parameters[
     i = grepl("fluorescence", TYPE, ignore.case = T),
-    j = .(N, S)
+    j = .SD,
+    .SDcols = intersect(names(parameters), c('N', 'S'))
   ] |> unlist(use.names = F) |> unique()
 
   for(j in type.transform[type.transform %in% names(fcs)]){
@@ -47,9 +48,18 @@ flowstate_object <- function(fcs.file.path, parameter.fix = NULL){
 }
 
 names_flowstate <- function(flowstate, type = c("S", "N")){
+  ## conditional -- raw files do not have '$P#S'
+  if(!'S' %in% names(attr(flowstate, 'parameters'))){
+    ## silently exit the function if 'S' is not in 'parameters'
+    return(invisible(NULL))
+  }
   ## for setting names, access 'parameters' attribute
   ### N <--> S
-  parameters.NS <- attr(flowstate, 'parameters')[, .(N, S)]
+  parameters.NS <- attr(flowstate, 'parameters')[
+    ,
+    .SD,
+    .SDcols = intersect(names(parameters), c('N', 'S'))
+  ]
   ##
   name.type <- switch(
     match.arg(type),

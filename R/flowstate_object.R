@@ -52,10 +52,12 @@ names_flowstate <- function(flowstate, type = c("S", "N")){
   if(!'S' %in% names(attr(flowstate, 'parameters'))){
     ## silently exit the function if 'S' is not in 'parameters'
     return(invisible(NULL))
+  }else{
+    ## for setting names, access 'parameters' attribute
+    parameters <- data.table::copy(attr(flowstate, 'parameters'))
   }
-  ## for setting names, access 'parameters' attribute
-  ### N <--> S
-  parameters.NS <- attr(flowstate, 'parameters')[
+  ## N <--> S
+  parameters.NS <- parameters[
     ,
     .SD,
     .SDcols = intersect(names(parameters), c('N', 'S'))

@@ -2,7 +2,6 @@
 % Please edit documentation in R/flowstate-package.R
 \docType{package}
 \name{flowstate-package}
-\alias{flowstate}
 \alias{flowstate-package}
 \title{flowstate: Flow Cytometry Standard (FCS) Processing, Analysis, and Visualization}
 \description{

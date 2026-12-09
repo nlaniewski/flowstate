@@ -22,55 +22,6 @@ flowstate <- function(...){
   new_flowstate(...)
 }
 
-#' @title Subset `flowstate[['data']]`
-#' @description
-#' Subset `flowstate[['data']]` and return a new `flowstate` object.
-#'
-#' @param x A flowstate object as returned from [read.flowstate].
-#' @param ... `subset` argument as defined by `data.table`'s \link[data.table]{subset}; logical expression indicating elements or rows to keep.
-#'
-#' @returns A `flowstate` object whose `[['data']]` element (a `data.table`) has been subset to contain the rows as defined through the `subset` argument. Other elements of `x` are copied.
-#' @export
-#'
-#' @examples
-#' fcs.file.paths <- system.file("extdata", package = "flowstate") |>
-#' list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
-#'
-#' #read all .fcs files as flowstate objects; concatenate into a single object
-#' fs <- read.flowstate(
-#'   fcs.file.paths,
-#'   colnames.type="S",
-#'   concatenate = TRUE
-#' )
-#'
-#' #transform
-#' flowstate.transform(fs,'CD3')
-#'
-#' #plot; visualize valley
-#' plot(fs, CD3) + ggplot2::geom_vline(xintercept = 1.1, color = "red")
-#'
-#' #subset
-#' fs.cd3_positive <- subset(fs, CD3 > 1.1)
-#'
-#' #totals
-#' fs$data[,.N]
-#' fs.cd3_positive$data[,.N]
-subset.flowstate <- function(x,...){
-  ## a new (empty) flowstate object
-  x.subset <- flowstate()
-  ## S3 method dispatch of subset; data.table:::subset.data.table()
-  ## returns a subset of [['data']] which needs assignment
-  x.subset$data <- subset(x$data, ...)
-  ## copy other flowstate list elements (data.tables)
-  for(i in names(x)[!names(x) %in% "data"]){
-    x.subset[[i]] <- data.table::copy(x[[i]])
-  }
-  ## copy class attributes
-  data.table::setattr(x.subset, 'class', value = attr(x, 'class'))
-  ## return
-  invisible(x.subset)
-}
-
 #' @title Split a concatenated `flowstate` object into a list
 #'
 #' @param x A concatenated flowstate object as returned from [read.flowstate].

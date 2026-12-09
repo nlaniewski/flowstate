@@ -112,6 +112,7 @@
 #' names(fs)
 #' names(attributes(fs))
 #' fs
+#' fs[, levels(id.flowstate)] #one sample
 #' attr(fs, 'keywords')
 #' attr(fs, 'parameters')
 #' attr(fs, 'spill')
@@ -130,6 +131,13 @@
 #' names(fs) #fcs file names as list names
 #' class(fs[[1]]) #index the list
 #' names(fs[[1]]) #index the list
+#'
+#' #read multiple .fcs file as a concatenate
+#' fs <- flowstate(fcs.file.paths, concatenate = TRUE)
+#' class(fs)
+#' names(fs)
+#' names(attributes(fs))
+#' fs[, levels(id.flowstate)] #three samples
 #'
 flowstate <- function(fcs.file.paths, parameter.fix = NULL, concatenate = FALSE){
   ## add names to 'fcs.files.paths'

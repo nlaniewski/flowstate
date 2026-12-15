@@ -9,12 +9,12 @@ transform_flowstate(flowstate, cofactor = 5000, inverse = FALSE)
 \arguments{
 \item{flowstate}{A \code{flowstate} object as returned from \link{flowstate}.}
 
-\item{cofactor}{A numeric scalar (default \code{5000}) or named numeric vector (see examples).}
+\item{cofactor}{A numeric scalar (default \code{5000}) or named numeric vector (see examples); if a scalar, all fluorescent parameters will be transformed.}
 
 \item{inverse}{Logical -- default \code{FALSE}; if \code{TRUE}, inverses the applied transformation to revert values to linear.}
 }
 \value{
-UPDATES BY REFERENCE and invisibly returns \code{flowstate}.
+UPDATES BY REFERENCE and invisibly returns \code{flowstate}; a column-specific (\code{j}) attribute is applied to each transformed parameter (see examples).
 }
 \description{
 For full spectrum cytometry, transforming linear fluorescence values using \link{asinh} is preferred, with around-zero compression adjusted using a 'cofactor'.
@@ -24,7 +24,62 @@ For full spectrum cytometry, transforming linear fluorescence values using \link
 fcs.file.paths <- system.file("extdata", package = "flowstate") |>
 list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
 
-#read a single .fcs file as a flowstate
+# read a single .fcs file as a flowstate
 fs <- flowstate(fcs.file.paths[1])
+names_flowstate(fs, 'S')
+
+# column-specific attribute -- 'cofactor' -- to track transformation
+unlist(lapply(fs, attr, 'cofactor'))#FALSE as no transformation applied
+
+# transform all fluorescent parameters
+transform_flowstate(fs)
+
+# column-specific attribute -- 'cofactor' -- to track transformation
+unlist(lapply(fs, attr, 'cofactor'))#5000 (cofactor value)
+
+# inverse
+transform_flowstate(fs, inverse = TRUE)
+unlist(lapply(fs, attr, 'cofactor'))
+
+# linear values
+head(fs[['CD3']])
+
+# transform a specific parameter
+transform_flowstate(fs, cofactor = c("CD3" = 5000))
+
+# asinh transformed values
+head(fs[['CD3']])
+
+# inverse
+transform_flowstate(fs, inverse = TRUE)
+head(fs[['CD3']])
+
+# a demonstration of the effect of varying cofactors
+marker <- 'CD3'
+.range <- range(fs[[marker]])
+cofactors <- c(500, 1000, 2500, 5000, 10000)
+.range <- range(
+ c(
+   asinh(.range/cofactors[1]),
+   asinh(.range/cofactors[length(cofactors)])
+ )
+)
+dens <- lapply(cofactors, function(cf) {
+ transform_flowstate(fs, cofactor = setNames(cf, nm = marker))
+ density(fs[[marker]], from = .range[1], to = .range[2])
+})
+
+matplot(
+ x = dens[[1]]$x,
+ y =  sapply(dens, '[[', "y"),
+ type = "l",
+ lty = 1,
+ lwd = 2,
+ col = seq_along(dens),
+ xlab = "Value",
+ ylab = "Density",
+ main = sprintf("\%s: asinh cofactors", marker)
+)
+legend("topright", legend = cofactors, col = seq_along(dens), lty = 1, lwd = 2)
 
 }

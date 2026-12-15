@@ -44,4 +44,8 @@ lapply(fs.split, function(fs) attr(fs, 'keywords')[, levels(id.flowstate)])
 lapply(fs.split, function(fs) attr(fs, 'parameters')[, levels(id.flowstate)])
 
 fs.split[[1]][, .N, by = id.flowstate]
+
+# preserved j-level attributes
+names(attributes(fs.split[[1]][['BUV395-A']]))
+
 }

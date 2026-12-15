@@ -24,8 +24,10 @@ The individual segments (\code{TEXT} and \code{DATA}) of the FCS file are parsed
 \item the \code{DATA} segment is \link[readFCS:readDATA]{read} and converted from matrix to a \link[data.table:data.table]{data.table}.
 \itemize{
 \item contains raw/linear measurement values (scatter, MFI, Time, etc.)
+\item column-level (j) attributes are attached for functional purposes (see \link{names_flowstate} ; \link{transform_flowstate})
+\item a factored identifier (\code{id.flowstate}) is added
 }
-\item the \code{TEXT} segment is \link[readFCS:readTEXT]{read}, parsed, and stored as the following attached attributes to the main object:
+\item the \code{TEXT} segment is \link[readFCS:readTEXT]{read}, parsed, and stored as the following attached table-level attributes to the main object:
 \itemize{
 \item \code{parameters} -- a \link[data.table:data.table]{data.table} containing instrument-specific parameters ('$P#N', '$P#S', etc.).
 \item \code{keywords} -- a \link[data.table:data.table]{data.table} containing instrument/sample-specific keyword-value pairs (metadata).
@@ -50,22 +52,31 @@ list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
 
 # read a single .fcs file as a flowstate
 fs <- flowstate(fcs.file.paths[1])
+
 class(fs)
 names(fs)
 names(attributes(fs))
+
 fs
+
 fs[, levels(id.flowstate)] #one sample
+
 attr(fs, 'keywords')
 attr(fs, 'parameters')
 attr(fs, 'spill')
 
+fs[, lapply(.SD, attr, 'N', exact = T)] |> unlist(use.names = F)
+fs[, lapply(.SD, attr, 'S', exact = T)] |> unlist(use.names = F)
+fs[, lapply(.SD, attr, 'TYPE', exact = T)] |> unlist(use.names = F)
+
 # usage example for 'parameter.fix'
-# assume 'BUV395-A' ('$P11N') is mislabeled ('$P11S')
+# assume the marker for 'BUV395-A' was mislabeled
 fs <- flowstate(
  fcs.file.paths[1],
- parameter.fix = c("BUV395-A" = "CorrectLabel")
+ parameter.fix = c("BUV395-A" = "CorrectMarker")
 )
-attr(fs, 'parameters')[par == '$P11']
+attr(fs, 'parameters')[N == 'BUV395-A']
+attr(fs[['BUV395-A']], 'S')
 
 # read multiple .fcs file as a list of flowstates
 fs <- flowstate(fcs.file.paths)
@@ -78,7 +89,8 @@ names(fs[[1]]) #index the list
 fs <- flowstate(fcs.file.paths, concatenate = TRUE)
 class(fs)
 names(fs)
-names(attributes(fs))
+names(attributes(fs)) #table-level
+names(attributes(fs[['BUV395-A']])) #j-level
 fs[, levels(id.flowstate)] #three samples
 
 }

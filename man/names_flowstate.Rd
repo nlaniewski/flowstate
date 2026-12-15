@@ -4,12 +4,12 @@
 \alias{names_flowstate}
 \title{Update the column names of a \code{flowstate}}
 \usage{
-names_flowstate(flowstate, type = c("S", "N"))
+names_flowstate(flowstate, name.type = c("S", "N"))
 }
 \arguments{
 \item{flowstate}{A \code{flowstate} object as returned from \link{flowstate}.}
 
-\item{type}{Character string -- one of \code{"S"} or \code{"N"} (default \code{"S"}); column names in the \code{flowstate} will be updated to match their respective \code{"$P#S"} or \code{"$P#N"} values as encoded in \code{parameters} (see \verb{attr(flowstate, 'parameters)}).}
+\item{name.type}{Character string -- one of \code{"S"} or \code{"N"} (default \code{"S"}); column names in the \code{flowstate} will be updated to match their respective \code{"$P#S"} or \code{"$P#N"} values as encoded in their j-level attributes (e.g., \code{unlist(lapply(flowstate, attr, 'S'))}).}
 }
 \value{
 UPDATES BY REFERENCE and invisibly returns \code{flowstate}.
@@ -26,6 +26,7 @@ fs <- flowstate(fcs.file.paths[1])
 
 # 'P#N' names
 names(fs)
+names.N <- names(fs)
 
 names_flowstate(fs, 'S')
 
@@ -35,6 +36,6 @@ names(fs)
 # revert back to 'P#N' names
 
 names_flowstate(fs, 'N')
-names(fs)
+all(names(fs) == names.N)
 
 }

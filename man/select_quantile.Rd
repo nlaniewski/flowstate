@@ -4,10 +4,10 @@
 \alias{select_quantile}
 \title{Create a column (logical) for selecting against events below/above a quantile range}
 \usage{
-select_quantile(flowstate, probs = c(5e-04, 0.9995))
+select_quantile(flowstate, probs = c(5e-04, 0.9995), j)
 }
 \arguments{
-\item{flowstate}{A \code{flowstate} as returned from \link{read.flowstate}.}
+\item{flowstate}{A \code{flowstate} object as returned from \link{flowstate}.}
 
 \item{probs}{numeric vector of probabilities with values in
     \eqn{[0,1]}.  (Values up to \samp{2e-14} outside that
@@ -16,44 +16,47 @@ select_quantile(flowstate, probs = c(5e-04, 0.9995))
 \value{
 UPDATES BY REFERENCE:
 \itemize{
-\item \code{flowstate[['data']]}; adds a column (logical) named \code{select.quantile}
+\item \code{flowstate}; adds a column (logical) named \code{select.quantile}
 }
 
 Invisibly returns \code{flowstate}.
 }
 \description{
-Create a column (logical) for selecting against events below/above a quantile range
+A new column (logical) named \code{select.quantile} is added (assignment by reference) and any/all events that are in-bounds -- as defined by the \code{probs} argument -- will be marked as \code{TRUE} with out-of-bounds events marked as \code{FALSE}.
 }
 \examples{
 
 fcs.file.paths <- system.file("extdata", package = "flowstate") |>
 list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
 
-#read all .fcs files as flowstates; concatenate into a single object
-fs <- read.flowstate(
-  fcs.file.paths,
-  colnames.type = "S",
-  concatenate = TRUE
-)
+# read multiple .fcs file as a concatenate
+fs <- flowstate(fcs.file.paths, concatenate = TRUE)
+names_flowstate(fs)
 
-#transform
-flowstate.transform(fs)
+# transform
+transform_flowstate(fs)
 
-#UPDATES BY REFERENCE -- adds a new column named 'select.quantile'
+# UPDATES BY REFERENCE -- adds a new column named 'select.quantile'
 select_quantile(fs, probs = c(0.0005, 0.9995))
-fs$data[, .N, by = select.quantile]
+fs[, .N, by = select.quantile]
 
-#visualize
-plot(fs, CD3, CD8) + ggplot2::facet_wrap( ~ select.quantile)
+# visualize
+plot(fs[, .(CD3, CD8, select.quantile, id.flowstate)])
 
-#subset to retain only events in quantile range
+# subset to retain only events in quantile range
 fs <- subset(fs, select.quantile)
-fs$data[, .N, by = select.quantile]
+fs[, .N, by = select.quantile]
 
-#after the subset, the column is now redundant
-all(fs$data[['select.quantile']])
+# after the subset, the column is now redundant
+all(fs[['select.quantile']])
 
-#NULL it out
-fs$data[,'select.quantile' := NULL]
+# NULL it out
+fs[,'select.quantile' := NULL]
+
+# API usage: use 'select_quantile' on a single column
+vec <- select_quantile(fs[, .(CD3)], probs = c(0.01, 0.99))[['select.quantile']]
+fs[, select.quantile := vec]
+
+plot(fs[, .(CD3, CD8, select.quantile)], bins = 100)
 
 }

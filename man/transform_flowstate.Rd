@@ -43,6 +43,7 @@ unlist(lapply(fs, attr, 'cofactor'))
 
 # linear values
 head(fs[['CD3']])
+linear <- head(fs[['CD3']])
 
 # transform a specific parameter
 transform_flowstate(fs, cofactor = c("CD3" = 5000))
@@ -53,6 +54,7 @@ head(fs[['CD3']])
 # inverse
 transform_flowstate(fs, inverse = TRUE)
 head(fs[['CD3']])
+all.equal(head(fs[['CD3']]), linear)
 
 # a demonstration of the effect of varying cofactors
 marker <- 'CD3'

@@ -41,7 +41,7 @@ plot(fs[, .(CD3, id.flowstate)])#colored-by individual samples
 plot(fs[id.flowstate == levels(id.flowstate)[1], .(CD3, id.flowstate)])
 
 # data.table subset; two parameters returns a hex-binned bivariate plot
-plot(fs[, .(CD3, Viability)])
+plot(fs[, .(CD3, Viability)], bins = 100)
 # faceted-by individual samples with reduced bins
 plot(fs[, .(CD3, Viability, id.flowstate)], bins = 100)
 

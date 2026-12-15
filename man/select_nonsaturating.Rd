@@ -4,51 +4,55 @@
 \alias{select_nonsaturating}
 \title{Create a column (logical) for selecting against saturating events}
 \usage{
-select_nonsaturating(flowstate)
+select_nonsaturating(flowstate, adjust = 0.001)
 }
 \arguments{
-\item{flowstate}{A \code{flowstate} as returned from \link{read.flowstate}.}
+\item{flowstate}{A \code{flowstate} object as returned from \link{flowstate}.}
+
+\item{adjust}{Numeric - default \code{1E-3}; adjusts the max range value (\code{R - (R * adjust)}).}
 }
 \value{
 UPDATES BY REFERENCE:
 \itemize{
-\item \code{flowstate[['data']]}; adds a column (logical) named \code{select.nonsaturating}
+\item \code{flowstate}; adds a column (logical) named \code{select.nonsaturating}
 }
 
 Invisibly returns \code{flowstate}.
 }
 \description{
-A new column (logical) named \code{select.nonsaturating} is created in \verb{[['data']]} and any/all events that are at detector limits -- as defined by the '$PnR' value in \verb{[['parameters']]} -- will be marked as \code{FALSE} with non-saturating events marked as \code{TRUE}.
+A new column (logical) named \code{select.nonsaturating} is added (assignment by reference) and any/all events that are at detector limits -- as defined by the '$PnR' value in \code{'parameters'} -- will be marked as \code{FALSE} with non-saturating events marked as \code{TRUE}.
 
-Detection of saturating events requires linear (non-transformed) values and as such should be performed before \link{flowstate.transform}.
+Detection of saturating events requires linear (non-transformed) values and as such should be performed before \link{transform_flowstate}.
 }
 \examples{
 
 fcs.file.paths <- system.file("extdata", package = "flowstate") |>
 list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
 
-#read all .fcs files as flowstates; concatenate into a single object
-fs <- read.flowstate(
-  fcs.file.paths,
-  colnames.type = "S",
-  concatenate = TRUE
-)
+# read multiple .fcs file as a concatenate
+fs <- flowstate(fcs.file.paths, concatenate = TRUE)
+names_flowstate(fs)
 
-#UPDATES BY REFERENCE -- adds a new column named 'select.nonsaturating'
+# UPDATES BY REFERENCE -- adds a new column named 'select.nonsaturating'
 select_nonsaturating(fs)
-fs$data[, .N, by = select.nonsaturating]
+fs[, .N, by = select.nonsaturating]
 
-#visualize
-plot(fs,FSC_A,SSC_A) + ggplot2::facet_wrap(~select.nonsaturating)
+# visualize
+plot(fs[, .(`FSC-A`, `SSC-A`, select.nonsaturating)])
+
+# use an adjustment factor
+select_nonsaturating(fs, adjust = 5E-1)
+fs[, .N, by = select.nonsaturating]
+plot(fs[, .(`FSC-A`, `SSC-A`, select.nonsaturating)])
 
 #subset to retain only non-saturating events
 fs <- subset(fs, select.nonsaturating)
-fs$data[, .N, by = select.nonsaturating]
+fs[, .N, by = select.nonsaturating]
 
 #after the subset, the column is now redundant
-all(fs$data[['select.nonsaturating']])
+all(fs[['select.nonsaturating']])
 
 #NULL it out
-fs$data[,'select.nonsaturating' := NULL]
+fs[,'select.nonsaturating' := NULL]
 
 }

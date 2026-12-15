@@ -6,7 +6,7 @@
   ## keyword-value pairs that denote parameters |> data.table
   parameters <- parameters_from_keywords(keywords)
   ## required keywords
-    kw.required <- keywords[names(keywords) %in% keywords_required]
+  kw.required <- keywords[names(keywords) %in% keywords_required]
   ## drop required and parameter keyword-value pairs from 'keywords'
   keywords <- keywords[!names(keywords) %in% keywords_required]
   i.parameters <- grep("^\\$?P\\d+", names(keywords), ignore.case = T)
@@ -106,7 +106,7 @@
 #' fcs.file.paths <- system.file("extdata", package = "flowstate") |>
 #' list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
 #'
-#' #read a single .fcs file as a flowstate
+#' # read a single .fcs file as a flowstate
 #' fs <- flowstate(fcs.file.paths[1])
 #' class(fs)
 #' names(fs)
@@ -117,29 +117,33 @@
 #' attr(fs, 'parameters')
 #' attr(fs, 'spill')
 #'
-#' #usage example for 'parameter.fix'
-#' #assume 'BUV395-A' ('$P11N') is mislabeled ('$P11S')
+#' # usage example for 'parameter.fix'
+#' # assume 'BUV395-A' ('$P11N') is mislabeled ('$P11S')
 #' fs <- flowstate(
 #'  fcs.file.paths[1],
 #'  parameter.fix = c("BUV395-A" = "CorrectLabel")
 #' )
 #' attr(fs, 'parameters')[par == '$P11']
 #'
-#' #read multiple .fcs file as a list of flowstates
+#' # read multiple .fcs file as a list of flowstates
 #' fs <- flowstate(fcs.file.paths)
 #' class(fs)
 #' names(fs) #fcs file names as list names
 #' class(fs[[1]]) #index the list
 #' names(fs[[1]]) #index the list
 #'
-#' #read multiple .fcs file as a concatenate
+#' # read multiple .fcs file as a concatenate
 #' fs <- flowstate(fcs.file.paths, concatenate = TRUE)
 #' class(fs)
 #' names(fs)
 #' names(attributes(fs))
 #' fs[, levels(id.flowstate)] #three samples
 #'
-flowstate <- function(fcs.file.paths, parameter.fix = NULL, concatenate = FALSE){
+flowstate <- function(
+    fcs.file.paths,
+    parameter.fix = NULL,
+    concatenate = FALSE
+){
   ## add names to 'fcs.files.paths'
   fcs.file.paths <- stats::setNames(
     fcs.file.paths,
@@ -222,6 +226,158 @@ concatenate <- function(x){
   invisible(xc)
 }
 
+#' @title Split a concatenated `flowstate` object into a list
+#'
+#' @param x A concatenated `flowstate` object as returned from [flowstate].
+#' @param f Use `by` argument instead; this argument is left in place just for consistency with data.frame method.
+#' @param drop Logical -- default `TRUE`; empty factor levels in `f` are dropped.
+#' @param by Character string -- default `"id.flowstate"`; a single (factored) column by which the `flowstate` will be split using [data.table]'s `by` argument.
+#' @param ... Potential further arguments.
+#'
+#' @returns A list of individual `flowstate`s, each with id-specific table-level attributes.
+#' @export
+#'
+#' @examples
+#' fcs.file.paths <- system.file("extdata", package = "flowstate") |>
+#' list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
+#'
+#' # read multiple .fcs file as a concatenate
+#' fs <- flowstate(fcs.file.paths, concatenate = TRUE)
+#'
+#' # three samples -- concatenated
+#' fs[, .N, by = id.flowstate]
+#' fs[, levels(id.flowstate)]
+#' attr(fs, 'keywords')[, levels(id.flowstate)]
+#' attr(fs, 'parameters')[, levels(id.flowstate)]
+#'
+#' # three samples -- split
+#' fs.split <- split(fs)
+#' length(fs.split)
+#' names(fs.split)
+#' lapply(fs.split, function(fs) attr(fs, 'keywords')[, levels(id.flowstate)])
+#' lapply(fs.split, function(fs) attr(fs, 'parameters')[, levels(id.flowstate)])
+#'
+#' fs.split[[1]][, .N, by = id.flowstate]
+split.flowstate <- function(
+    x,
+    f,
+    drop = TRUE,
+    by = 'id.flowstate',
+    ...
+){
+  ## tests
+  stopifnot(
+    "must be a flowstate"= isa(x, 'flowstate'),
+    "must be a concatenated flowstate (more than a single sample)" =
+      x[, length(levels(id.flowstate))] > 1,
+    "must have equal sample levels across attributes" = {
+      attr_names <- intersect(attributes_flowstate, names(attributes(x)))
+      res <- lapply(attr_names, function(a_nm){
+        attr(x, a_nm)[, levels(id.flowstate)]
+      })
+      c(res, x[, list(levels(id.flowstate))]) |> unique() |> length() == 1L
+    }
+  )
+
+  ## save classes; save custom 'flowstate' table-level attributes
+  saved.classes <- class(x)
+  attr_names <- intersect(attributes_flowstate, names(attributes(x)))
+  saved.attributes <- attributes(x)[attr_names]
+
+  ## restore saved classes and table-level attributes on exit
+  on.exit({
+    data.table::setattr(x, "class", saved.classes)
+    for (a_nm in attr_names) {
+      data.table::setattr(x, a_nm, saved.attributes[[a_nm]])
+    }
+  }, add = TRUE)
+
+  ## temporarily strip the 'flowstate' class and table-level attributes
+  ### preserves '.internal.selfref' pointer;
+  ### prevents duplication of table-level attributes during data.table split
+  data.table::setattr(x, "class", setdiff(saved.classes, "flowstate"))
+  for (a_nm in attr_names) {
+    data.table::setattr(x, a_nm, NULL)
+  }
+
+  ## split saved table-level attributes
+  attrs.split <- lapply(saved.attributes, function(dt.attr) {
+    split(dt.attr, by = "id.flowstate", drop = drop)
+  })
+
+  ## dispatch to data.table split -- main object
+  xs <- split(x, by = 'id.flowstate', drop = drop)
+
+  for(id in names(xs)){
+    ## temporary reference (no copy) pointer
+    dt <- xs[[id]]
+
+    ## drop levels in-place
+    data.table::set(
+      x = dt,
+      j = "id.flowstate",
+      value = factor(dt[["id.flowstate"]])
+    )
+
+    ## id-specific table-level attributes
+    for(a_nm in attr_names){
+      ## temporary reference (no copy) pointer
+      attr.id <- attrs.split[[a_nm]][[id]]
+
+      ## drop levels in-place
+      ### edge-case protection using is.null
+      if (!is.null(attr.id)) {
+        data.table::set(
+          x = attr.id,
+          j = "id.flowstate",
+          value = factor(attr.id[["id.flowstate"]])
+        )
+      }
+
+      ## set id-specific attribute
+      data.table::setattr(
+        x = dt,
+        name = a_nm,
+        value = attr.id
+      )
+    }
+
+    ## restore classes
+    data.table::setattr(dt, 'class', saved.classes)
+  }
+
+  ##
+  return(xs)
+}
+
+#' @title Update the column names of a `flowstate`
+#'
+#' @param flowstate A `flowstate` object as returned from [flowstate].
+#' @param type Character string -- one of `"S"` or `"N"` (default `"S"`); column names in the `flowstate` will be updated to match their respective `"$P#S"` or `"$P#N"` values as encoded in `parameters` (see `attr(flowstate, 'parameters)`).
+#'
+#' @returns UPDATES BY REFERENCE and invisibly returns `flowstate`.
+#' @export
+#'
+#' @examples
+#' fcs.file.paths <- system.file("extdata", package = "flowstate") |>
+#' list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
+#'
+#' # read a single .fcs file as a flowstate
+#' fs <- flowstate(fcs.file.paths[1])
+#'
+#' # 'P#N' names
+#' names(fs)
+#'
+#' names_flowstate(fs, 'S')
+#'
+#' # 'P#S' names
+#' names(fs)
+#'
+#' # revert back to 'P#N' names
+#'
+#' names_flowstate(fs, 'N')
+#' names(fs)
+#'
 names_flowstate <- function(flowstate, type = c("S", "N")){
   ## class check
   if (!is.flowstate(flowstate)) {
@@ -262,10 +418,10 @@ names_flowstate <- function(flowstate, type = c("S", "N")){
 #' For full spectrum cytometry, transforming linear fluorescence values using \link{asinh} is preferred, with around-zero compression adjusted using a 'cofactor'.
 #'
 #' @param flowstate A `flowstate` object as returned from [flowstate].
-#' @param cofactor A numeric scalar (default `5000`) or named numeric vector (see examples).
+#' @param cofactor A numeric scalar (default `5000`) or named numeric vector (see examples); if a scalar, all fluorescent parameters will be transformed.
 #' @param inverse Logical -- default `FALSE`; if `TRUE`, inverses the applied transformation to revert values to linear.
 #'
-#' @returns UPDATES BY REFERENCE and invisibly returns `flowstate`.
+#' @returns UPDATES BY REFERENCE and invisibly returns `flowstate`; a column-specific (`j`) attribute is applied to each transformed parameter (see examples).
 #'
 #' @export
 #'
@@ -274,8 +430,63 @@ names_flowstate <- function(flowstate, type = c("S", "N")){
 #' fcs.file.paths <- system.file("extdata", package = "flowstate") |>
 #' list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
 #'
-#' #read a single .fcs file as a flowstate
+#' # read a single .fcs file as a flowstate
 #' fs <- flowstate(fcs.file.paths[1])
+#' names_flowstate(fs, 'S')
+#'
+#' # column-specific attribute -- 'cofactor' -- to track transformation
+#' unlist(lapply(fs, attr, 'cofactor'))#FALSE as no transformation applied
+#'
+#' # transform all fluorescent parameters
+#' transform_flowstate(fs)
+#'
+#' # column-specific attribute -- 'cofactor' -- to track transformation
+#' unlist(lapply(fs, attr, 'cofactor'))#5000 (cofactor value)
+#'
+#' # inverse
+#' transform_flowstate(fs, inverse = TRUE)
+#' unlist(lapply(fs, attr, 'cofactor'))
+#'
+#' # linear values
+#' head(fs[['CD3']])
+#'
+#' # transform a specific parameter
+#' transform_flowstate(fs, cofactor = c("CD3" = 5000))
+#'
+#' # asinh transformed values
+#' head(fs[['CD3']])
+#'
+#' # inverse
+#' transform_flowstate(fs, inverse = TRUE)
+#' head(fs[['CD3']])
+#'
+#' # a demonstration of the effect of varying cofactors
+#' marker <- 'CD3'
+#' .range <- range(fs[[marker]])
+#' cofactors <- c(500, 1000, 2500, 5000, 10000)
+#' .range <- range(
+#'  c(
+#'    asinh(.range/cofactors[1]),
+#'    asinh(.range/cofactors[length(cofactors)])
+#'  )
+#' )
+#' dens <- lapply(cofactors, function(cf) {
+#'  transform_flowstate(fs, cofactor = setNames(cf, nm = marker))
+#'  density(fs[[marker]], from = .range[1], to = .range[2])
+#' })
+#'
+#' matplot(
+#'  x = dens[[1]]$x,
+#'  y =  sapply(dens, '[[', "y"),
+#'  type = "l",
+#'  lty = 1,
+#'  lwd = 2,
+#'  col = seq_along(dens),
+#'  xlab = "Value",
+#'  ylab = "Density",
+#'  main = sprintf("%s: asinh cofactors", marker)
+#' )
+#' legend("topright", legend = cofactors, col = seq_along(dens), lty = 1, lwd = 2)
 #'
 transform_flowstate <- function(
     flowstate,
@@ -348,32 +559,69 @@ transform_flowstate <- function(
   invisible(flowstate)
 }
 
-plot_flowstate <- function(
+#' @title Visualize `flowstate` data
+#'
+#' @param x A `flowstate` object as returned from [flowstate]; the `flowstate` should be subset idiomatic to data.table methods (see examples).
+#' @param ... further arguments to be passed to methods.
+#' @param bins [ggplot2::geom_hex()] argument; numeric (default `300`) giving the number of bins in both vertical and horizontal directions for bivariate plots.
+#' @param limits [ggplot2::continuous_scale()] argument.
+#'
+#' @returns A [ggplot2::ggplot()] object.
+#' @export
+#'
+#' @examples
+#'
+#' fcs.file.paths <- system.file("extdata", package = "flowstate") |>
+#' list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
+#'
+#' # read multiple .fcs file as a concatenate
+#' fs <- flowstate(fcs.file.paths, concatenate = TRUE)
+#'
+#' # set names to 'S'
+#' names_flowstate(fs)
+#'
+#' # transform fluorescent parameters
+#' transform_flowstate(fs)
+#'
+#' # data.table subset; a single parameter returns a density plot
+#' plot(fs[, .(CD3)])
+#' plot(fs[, .(CD3, id.flowstate)])#colored-by individual samples
+#' plot(fs[id.flowstate == levels(id.flowstate)[1], .(CD3, id.flowstate)])
+#'
+#' # data.table subset; two parameters returns a hex-binned bivariate plot
+#' plot(fs[, .(CD3, Viability)])
+#' # faceted-by individual samples with reduced bins
+#' plot(fs[, .(CD3, Viability, id.flowstate)], bins = 100)
+#'
+plot.flowstate <- function(
     x,
     ...,
     bins = 300,
-    limits = NULL,
-    sample.n = NULL
+    limits = NULL
 )
 {
-  # dots <- as.list(match.call(expand.dots = FALSE))$...
-  # .dots <- sapply(dots, deparse)
-
-  .ncol <- ncol(x)
   ##
-  if(.ncol == 1){
+  vars <- x[, sapply(.SD, class)]
+  vars <- vars <- split(names(vars), vars)
+
+  cols.numeric <- length(vars[['numeric']])
+  ##
+  if(cols.numeric == 1){
     p <- ggplot2::ggplot(
       data = x,
-      mapping = ggplot2::aes(!!as.name(names(x)))
+      mapping = ggplot2::aes(x = .data[[vars[['numeric']]]])
     )
     p <- p + ggplot2::geom_density()
+    if("factor" %in% names(vars) && length(vars[['factor']]) == 1){
+      p <- p + ggplot2::aes(color = .data[[vars[['factor']]]])
+    }
   }
-  if(.ncol == 2){
+  if(cols.numeric >= 2){
     p <- ggplot2::ggplot(
       data = x,
       mapping = ggplot2::aes(
-        x = !!as.name(names(x)[1]),
-        y = !!as.name(names(x)[2])
+        x = .data[[vars[['numeric']][1]]],
+        y = .data[[vars[['numeric']][2]]]
       )
     )
     p <- p + ggplot2::geom_hex(
@@ -386,29 +634,9 @@ plot_flowstate <- function(
         limits = limits,
         oob = scales::squish
       )
-  }
-  if(.ncol >= 3){
-    vars <- x[, sapply(.SD, class)]
-    vars.numeric <- names(which(vars == "numeric"))
-    vars.facet <- names(vars[vars %in% c('factor', 'logical')])
-
-    p <- ggplot2::ggplot(
-      data = x,
-      mapping = ggplot2::aes(
-        x = !!as.name(vars.numeric[1]),
-        y = !!as.name(vars.numeric[2])
-      )
-    )
-    p <- p + ggplot2::geom_hex(
-      bins = bins,
-      show.legend = F
-    )
-    p <- p + viridis::scale_fill_viridis(
-      option = 'plasma',
-      limits = limits,
-      oob = scales::squish
-    )
-    p <- p + ggplot2::facet_wrap(vars.facet)
+    if("factor" %in% names(vars) && length(vars[['factor']]) == 1){
+      p <- p + ggplot2::facet_wrap(vars[['factor']])
+    }
   }
   ##
   return(p)

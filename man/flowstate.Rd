@@ -48,7 +48,7 @@ Other \code{flowstate} functions operate on the entire object and access specifi
 fcs.file.paths <- system.file("extdata", package = "flowstate") |>
 list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
 
-#read a single .fcs file as a flowstate
+# read a single .fcs file as a flowstate
 fs <- flowstate(fcs.file.paths[1])
 class(fs)
 names(fs)
@@ -59,22 +59,22 @@ attr(fs, 'keywords')
 attr(fs, 'parameters')
 attr(fs, 'spill')
 
-#usage example for 'parameter.fix'
-#assume 'BUV395-A' ('$P11N') is mislabeled ('$P11S')
+# usage example for 'parameter.fix'
+# assume 'BUV395-A' ('$P11N') is mislabeled ('$P11S')
 fs <- flowstate(
  fcs.file.paths[1],
  parameter.fix = c("BUV395-A" = "CorrectLabel")
 )
 attr(fs, 'parameters')[par == '$P11']
 
-#read multiple .fcs file as a list of flowstates
+# read multiple .fcs file as a list of flowstates
 fs <- flowstate(fcs.file.paths)
 class(fs)
 names(fs) #fcs file names as list names
 class(fs[[1]]) #index the list
 names(fs[[1]]) #index the list
 
-#read multiple .fcs file as a concatenate
+# read multiple .fcs file as a concatenate
 fs <- flowstate(fcs.file.paths, concatenate = TRUE)
 class(fs)
 names(fs)

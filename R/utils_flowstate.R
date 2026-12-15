@@ -17,17 +17,17 @@ fcs.text.primary.required.keywords.zero <- stats::setNames(
   rep("0", length(fcs.text.primary.required.keywords))
 )
 
-flowstate.parameter.keywords <-
+parameter.keywords <-
   c(
-    'B',
+    "$" = 'B',
     'DETECTOR',
     'DISPLAY',
-    'E',
-    'N',
-    'R',
-    'S',
-    'TYPE',
-    'V'
+    "$" = 'E',
+    "$" = 'N',
+    "$" = 'R',
+    "$" = 'S',
+    "$" = 'TYPE',
+    "$" = 'V'
   )
 
 flowstate.transform.keywords <- c(

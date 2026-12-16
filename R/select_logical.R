@@ -75,11 +75,17 @@ select_nonsaturating <- function(flowstate, adjust = 1E-3){
 #'
 #' @inheritParams stats::quantile
 #' @param flowstate A `flowstate` object as returned from [flowstate].
+#' @param j Character vector -- default `NULL`; must match to columns (`j`) in `flowstate` (see `names(flowstate)`). Each j will use `probs` as defined.
 #'
 #' @returns UPDATES BY REFERENCE:
-#' * `flowstate`; adds a column (logical) named `select.quantile`
+#'
+#' | Object | &nbsp;&nbsp;&nbsp; | In-place Assignment |
+#' | :- | :- | :- |
+#' | `flowstate` | | adds a column (logical) named `select.quantile` |
+#' | `j` | | adds a `j`-level attribute named `select.quantile_probs` |
 #'
 #' Invisibly returns `flowstate`.
+#'
 #' @export
 #'
 #' @examples
@@ -99,7 +105,7 @@ select_nonsaturating <- function(flowstate, adjust = 1E-3){
 #' fs[, .N, by = select.quantile]
 #'
 #' # visualize
-#' plot(fs[, .(CD3, CD8, select.quantile, id.flowstate)])
+#' plot(fs[, .(CD3, CD8, select.quantile, id.flowstate)], bins = 50)
 #'
 #' # subset to retain only events in quantile range
 #' fs <- subset(fs, select.quantile)
@@ -109,36 +115,85 @@ select_nonsaturating <- function(flowstate, adjust = 1E-3){
 #' all(fs[['select.quantile']])
 #'
 #' # NULL it out
-#' fs[,'select.quantile' := NULL]
+#' fs[, 'select.quantile' := NULL]
 #'
-#' # API usage: use 'select_quantile' on a single column
-#' vec <- select_quantile(fs[, .(CD3)], probs = c(0.01, 0.99))[['select.quantile']]
-#' fs[, select.quantile := vec]
-#'
-#' plot(fs[, .(CD3, CD8, select.quantile)], bins = 100)
-#'
-select_quantile <- function(flowstate, probs = c(0.0005, 0.9995), j){
-  ## j-level attribute: TYPE
-  type.string <- unlist(lapply(flowstate, attr, which = 'TYPE', exact = TRUE))
-  ## scatter and raw/unmixed fluorescence (linear values)
-  type.string <- grep("scatter|fluor", type.string, ignore.case = T, value = T)
-  ## initialize a logical
-  flowstate[, select.quantile := TRUE]
-  ## loop through and set to FALSE any event in any j that is out-of-bounds
-  for(j in names(type.string)){
-    data.table::set(
-      x = flowstate,
-      i = flowstate[
-        ,
-        j = .I[!data.table::`%between%`(
-          .SD[[j]],
-          stats::quantile(.SD[[j]], probs = probs)
-        )]
-      ],
-      j = 'select.quantile',
-      value = FALSE
-    )
+select_quantile <- function(flowstate, probs = c(0.0005, 0.9995), j = NULL) {
+  ## check object for class
+  stopifnot(isa(flowstate, "flowstate"))
+
+  ## j-level attribute name
+  attr.nm <- "select.quantile_probs"
+
+  ## check for 'select.quantile' or associated j-level attributes; conditional strip
+  has.j <- "select.quantile" %in% names(flowstate)
+  probs.existing <- lapply(flowstate, attr, attr.nm, exact = TRUE)
+  probs.existing <- Filter(Negate(is.null), probs.existing)
+
+  if (!has.j && length(probs.existing) > 0L) {
+    for (col in names(probs.existing)) {
+      data.table::setattr(flowstate[[col]], attr.nm, NULL)
+    }
+    probs.existing <- list()
   }
-  ##
+
+  ## j-level attribute: TYPE (scatter and raw/unmixed fluorescence)
+  type.string <- unlist(lapply(flowstate, attr, which = "TYPE", exact = TRUE))
+  type.string <- grep("scatter|fluor", type.string, ignore.case = TRUE, value = TRUE)
+  j.valid     <- names(type.string)
+
+  ## determine target columns & whether to update stored probs
+  recompute <- is.null(j) && missing(probs) && length(existing.probs) > 0L
+
+  if (recompute) {
+    j.quantile <- names(probs.existing)
+    reset      <- TRUE
+  } else {
+    if (!is.null(j)) {
+      j.quantile <- intersect(j, j.valid)
+      if (length(j.quantile) == 0L) {
+        stop("None of the specified 'j' columns match to TYPE `scatter|fluor`")
+      }
+    } else {
+      j.quantile <- j.valid
+    }
+
+    ## check/update j-level attribute; in-place assignment
+    reset <- FALSE
+    for (col in j.quantile) {
+      .probs <- attr(flowstate[[col]], attr.nm, exact = TRUE)
+      if (!is.null(.probs) && !identical(.probs, probs)) {
+        reset <- TRUE
+      }
+      data.table::setattr(x = flowstate[[col]], name = attr.nm, value = probs)
+    }
+  }
+
+  ## stage columns
+  if (reset || !has.j) {
+    in.bounds <- rep(TRUE, nrow(flowstate))
+    j.staged  <- names(flowstate)[vapply(flowstate, function(x) {
+      !is.null(attr(x, attr.nm, exact = TRUE))
+    }, logical(1L))]
+  } else {
+    in.bounds <- flowstate[["select.quantile"]]
+    j.staged  <- j.quantile
+  }
+
+  ## update in.bounds vector for each staged column using column-specific probs
+  for (col in j.staged) {
+    x         <- flowstate[[col]] # vector pointer (no-copy)
+    .probs    <- attr(x, attr.nm, exact = TRUE)
+    q         <- stats::quantile(x, probs = .probs, na.rm = TRUE)
+    in.bounds <- in.bounds & data.table::`%between%`(x, q)
+  }
+
+  ## in-place assignment
+  data.table::set(
+    x     = flowstate,
+    j     = "select.quantile",
+    value = in.bounds
+  )
+
+  ## return
   invisible(flowstate)
 }

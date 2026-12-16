@@ -4,7 +4,7 @@
 \alias{select_quantile}
 \title{Create a column (logical) for selecting against events below/above a quantile range}
 \usage{
-select_quantile(flowstate, probs = c(5e-04, 0.9995), j)
+select_quantile(flowstate, probs = c(5e-04, 0.9995), j = NULL)
 }
 \arguments{
 \item{flowstate}{A \code{flowstate} object as returned from \link{flowstate}.}
@@ -12,12 +12,16 @@ select_quantile(flowstate, probs = c(5e-04, 0.9995), j)
 \item{probs}{numeric vector of probabilities with values in
     \eqn{[0,1]}.  (Values up to \samp{2e-14} outside that
     range are accepted and moved to the nearby endpoint.)}
+
+\item{j}{Character vector -- default \code{NULL}; must match to columns (\code{j}) in \code{flowstate} (see \code{names(flowstate)}). Each j will use \code{probs} as defined.}
 }
 \value{
-UPDATES BY REFERENCE:
-\itemize{
-\item \code{flowstate}; adds a column (logical) named \code{select.quantile}
+UPDATES BY REFERENCE:\tabular{lll}{
+   Object \tab     \tab In-place Assignment \cr
+   \code{flowstate} \tab  \tab adds a column (logical) named \code{select.quantile} \cr
+   \code{j} \tab  \tab adds a \code{j}-level attribute named \code{select.quantile_probs} \cr
 }
+
 
 Invisibly returns \code{flowstate}.
 }
@@ -41,7 +45,7 @@ select_quantile(fs, probs = c(0.0005, 0.9995))
 fs[, .N, by = select.quantile]
 
 # visualize
-plot(fs[, .(CD3, CD8, select.quantile, id.flowstate)])
+plot(fs[, .(CD3, CD8, select.quantile, id.flowstate)], bins = 50)
 
 # subset to retain only events in quantile range
 fs <- subset(fs, select.quantile)
@@ -51,12 +55,6 @@ fs[, .N, by = select.quantile]
 all(fs[['select.quantile']])
 
 # NULL it out
-fs[,'select.quantile' := NULL]
-
-# API usage: use 'select_quantile' on a single column
-vec <- select_quantile(fs[, .(CD3)], probs = c(0.01, 0.99))[['select.quantile']]
-fs[, select.quantile := vec]
-
-plot(fs[, .(CD3, CD8, select.quantile)], bins = 100)
+fs[, 'select.quantile' := NULL]
 
 }

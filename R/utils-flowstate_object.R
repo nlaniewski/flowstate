@@ -87,15 +87,23 @@ keywords_originality <- function(){
 #' @import data.table
 #' @export
 print.flowstate <- function(x, ...) {
-  print.attrs <- attributes_flowstate[
-    attributes_flowstate %in% names(attributes(x))
-  ]
-  print.attrs <- paste0(print.attrs, collapse = "  ")
   if (!data.table::shouldPrint(x)) {
     return(invisible(x))
   }
+  # ##
+  # attrs.table <- attributes_flowstate[
+  #   attributes_flowstate %in% names(attributes(x))
+  # ]
+  # print.attrs <- paste0(attrs.table, collapse = "  ")
+  # ##
+  # attrs.j <- x[, unlist(sapply(.SD, function(j) names(attributes(j))))] |>
+  #   unique()
+  # print.j <- paste0(attrs.j, collapse = "  ")
+
+
   NextMethod()
-  cat("\nflowstate attributes:", print.attrs, "\n")
+  # cat("\nflowstate table-attributes:", print.attrs, "\nflowstate j-attributes:", print.j, "\n")
+  cat("\nflowstate\n")
   invisible(x)
 }
 
@@ -103,6 +111,8 @@ print.flowstate <- function(x, ...) {
 `[.flowstate` <- function(x, ...) {
   ## save class(es)
   saved.class <- class(x)
+  ## save columns (j)
+  cols <- data.table::copy(names(x))
   ## save custom 'flowstate' attributes
   attr_names <- intersect(attributes_flowstate, names(attributes(x)))
   saved.attributes <- attributes(x)[attr_names]
@@ -138,6 +148,14 @@ print.flowstate <- function(x, ...) {
   ## evaluate the subset expression
   res <- NextMethod()
 
+  ## columns removed
+  cols.removed <- setdiff(cols, names(res))
+
+  ## trigger strip
+  if('select.quantile' %in% cols.removed){
+    strip_flowstate(res, 'select.quantile', 'select.quantile_probs')
+  }
+
   ## if '.internal.selfref' is identical (`:=` was used)
   if (identical(res, x)) {
     return(invisible(res))
@@ -161,3 +179,49 @@ print.flowstate <- function(x, ...) {
 
   res
 }
+
+strip_flowstate <- function(flowstate, j, attr.name){
+  has.j <- j %in% names(flowstate)
+  attr.existing <- lapply(flowstate, attr, attr.name, exact = TRUE)
+  attr.existing <- Filter(Negate(is.null), attr.existing)
+
+  if (!has.j && length(attr.existing) > 0L) {
+    for (col in names(attr.existing)) {
+      data.table::setattr(flowstate[[col]], attr.name, NULL)
+    }
+  }
+
+  invisible(flowstate)
+}
+
+nxn <- function(x){
+  ##
+  dt.melt <- data.table::melt(
+    data = x[, id := seq(.N)],
+    id.vars = 'id',
+    value.name = 'value.x',
+    variable.name = 'variable.x'
+  )
+  ##
+  dt.melt <- data.table::merge.data.table(
+    x = dt.melt,
+    y = data.table::setnames(
+      x = data.table::copy(dt.melt),
+      old = c("variable.x", "value.x"),
+      new = c("variable.y", "value.y")
+    ),
+    by = 'id',
+    allow.cartesian = TRUE
+  )[, id := NULL]
+  ##
+  dt.melt <- dt.melt[as.integer(variable.x) < as.integer(variable.y)]
+  ##
+  invisible(dt.melt)
+}
+
+# ggplot2::ggplot(
+#   data =nxn(fs[, .(CD3, CD4, CD8)]),
+#   mapping = ggplot2::aes(x = value.x, y = value.y)) +
+#   ggplot2::geom_hex(bins = 100, show.legend = F) +
+#   viridis::scale_fill_viridis(option = 'plasma') +
+#   ggplot2::facet_grid(variable.x ~ variable.y)

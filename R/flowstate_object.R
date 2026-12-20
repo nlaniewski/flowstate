@@ -1,40 +1,76 @@
 .flowstate <- function(fcs.file.path, parameter.fix = NULL){
-  ## read fcs data (matrix |> data.table)
+  ## read fcs data (returned as matrix; convert to data.table)
   fcs <- readFCS::readDATA(fcs.file.path) |> data.table::as.data.table()
-  ## read TEXT (keywords)
+  ## read TEXT segment (keywords)
   keywords <- readFCS::readTEXT(fcs.file.path)
-  ## keyword-value pairs that denote parameters |> data.table
+  ## unique identifier
+  id <- keywords[['TUBENAME']]
+  ## add to `fcs` as both a table-level attribute and factored column
+  fcs[, id.flowstate := factor(keywords[['TUBENAME']])]
+  data.table::setattr(fcs, 'id.flowstate', id)
+  ## keyword-value pairs that denote parameters (convert to data.table)
   parameters <- parameters_from_keywords(keywords)
+  ## set column-level (j) attributes: '$P#N', '$P#S', 'TYPE', 'R'
+  for(j in names(fcs)){
+    j.flowstate <- unlist(parameters[N == j, .(N, S, TYPE, R)])
+    for(j.attr in names(j.flowstate)){
+      data.table::setattr(
+        x = fcs[[j]],
+        name = j.attr,
+        value = j.flowstate[[j.attr]]
+      )
+    }
+  }
   ## required keywords
   kw.required <- keywords[names(keywords) %in% keywords_required]
   ## drop required and parameter keyword-value pairs from 'keywords'
   keywords <- keywords[!names(keywords) %in% keywords_required]
   i.parameters <- grep("^\\$?P\\d+", names(keywords), ignore.case = T)
   keywords <- keywords[-i.parameters]
-  keywords <- c(keywords, keywords_originality())
+  ## add keywords indicating modification of source file
+  kw.og <- keywords_originality()
+  keywords[names(kw.og)] <- NULL
+  keywords <- c(keywords, kw.og)
   ## check for 'spillover'
-  ### if found, convert the string to matrix and drop from 'keywords'
-  ### add as an attribute to 'fcs'
+  ### if found, convert the string to matrix to data.table and drop from 'keywords'
+  ### add as a table-level attribute to 'fcs'
   spill.name <- grep("\\$SPILL(OVER)?\\b", names(keywords), value = T)
   if(length(spill.name) == 1){
     spill.string <- keywords[[spill.name]]
     spill <- spill_string.to.matrix(spill.string)
     keywords[[spill.name]] <- NULL
-    data.table::setattr(fcs, 'spill', data.table::as.data.table(spill))
+    spill <- data.table::as.data.table(spill)
+    for(j in names(spill)){
+      j.spill <- unlist(parameters[N == j, .(N, S)])
+      for(j.attr in names(j.spill)){
+        data.table::setattr(
+          x = spill[[j]],
+          name = j.attr,
+          value = j.spill[[j.attr]]
+        )
+      }
+    }
+    data.table::setattr(spill, 'applied', FALSE)
+    data.table::setattr(fcs, 'spill', spill)
   }
   ## 'keywords' to data.table
   keywords <- data.table::as.data.table(keywords)
-  ## add a unique identifier to 'fcs' and 'keywords'
+  ## add a unique identifier to `keywords`
   keywords[, id.flowstate := factor(keywords[['TUBENAME']])]
-  fcs[, id.flowstate := factor(keywords[['TUBENAME']])]
   ## add attributes to 'keywords'
   data.table::setattr(keywords, 'required', unlist(kw.required))
-  ## add attributes to 'fcs'
+  ## add as a table-level attributes to 'fcs'
   data.table::setattr(fcs, 'keywords', keywords)
   ## 'parameter.fix' if defined
   if(!is.null(parameter.fix)){
     for(parm.name in names(parameter.fix)){
       parameters[N == parm.name, S := parameter.fix[[parm.name]]]
+      data.table::setattr(
+        x = fcs[[parm.name]],
+        name = 'S',
+        value = parameter.fix[[parm.name]]
+      )
+
     }
   }
   ## add 'TYPE' to 'parameters'
@@ -43,7 +79,7 @@
     parameters[N == 'Time', TYPE := "Time"]
     parameters[!is.na(S), TYPE := "Fluorescence"]#this is not robust; needs improvement
   }
-  ## add attributes to 'fcs'
+  ## add as a table-level attributes to 'fcs'
   data.table::setattr(fcs, 'parameters', parameters)
   ## add attributes to 'fcs' j -- 'cofactor'
   type.transform <- parameters[
@@ -69,7 +105,9 @@
 #' The individual segments (`TEXT` and `DATA`) of the FCS file are parsed and stored as follows:
 #' * the `DATA` segment is [read][readFCS::readDATA()] and converted from matrix to a [data.table][data.table::data.table].
 #'    + contains raw/linear measurement values (scatter, MFI, Time, etc.)
-#' * the `TEXT` segment is [read][readFCS::readTEXT()], parsed, and stored as the following attached attributes to the main object:
+#'    + column-level (j) attributes are attached for functional purposes (see [names_flowstate] ; [transform_flowstate])
+#'    + a factored identifier (`id.flowstate`) is added
+#' * the `TEXT` segment is [read][readFCS::readTEXT()], parsed, and stored as the following attached table-level attributes to the main object:
 #'    + `parameters` -- a [data.table][data.table::data.table] containing instrument-specific parameters ('$P#N', '$P#S', etc.).
 #'    + `keywords` -- a [data.table][data.table::data.table] containing instrument/sample-specific keyword-value pairs (metadata).
 #'    + `spill` -- a [data.table][data.table::data.table] containing spillover values (if present).
@@ -108,22 +146,31 @@
 #'
 #' # read a single .fcs file as a flowstate
 #' fs <- flowstate(fcs.file.paths[1])
+#'
 #' class(fs)
 #' names(fs)
 #' names(attributes(fs))
+#'
 #' fs
+#'
 #' fs[, levels(id.flowstate)] #one sample
+#'
 #' attr(fs, 'keywords')
 #' attr(fs, 'parameters')
 #' attr(fs, 'spill')
 #'
+#' fs[, lapply(.SD, attr, 'N', exact = T)] |> unlist(use.names = F)
+#' fs[, lapply(.SD, attr, 'S', exact = T)] |> unlist(use.names = F)
+#' fs[, lapply(.SD, attr, 'TYPE', exact = T)] |> unlist(use.names = F)
+#'
 #' # usage example for 'parameter.fix'
-#' # assume 'BUV395-A' ('$P11N') is mislabeled ('$P11S')
+#' # assume the marker for 'BUV395-A' was mislabeled
 #' fs <- flowstate(
 #'  fcs.file.paths[1],
-#'  parameter.fix = c("BUV395-A" = "CorrectLabel")
+#'  parameter.fix = c("BUV395-A" = "CorrectMarker")
 #' )
-#' attr(fs, 'parameters')[par == '$P11']
+#' attr(fs, 'parameters')[N == 'BUV395-A']
+#' attr(fs[['BUV395-A']], 'S')
 #'
 #' # read multiple .fcs file as a list of flowstates
 #' fs <- flowstate(fcs.file.paths)
@@ -136,7 +183,8 @@
 #' fs <- flowstate(fcs.file.paths, concatenate = TRUE)
 #' class(fs)
 #' names(fs)
-#' names(attributes(fs))
+#' names(attributes(fs)) #table-level
+#' names(attributes(fs[['BUV395-A']])) #j-level
 #' fs[, levels(id.flowstate)] #three samples
 #'
 flowstate <- function(
@@ -181,44 +229,105 @@ concatenate <- function(x){
       length(unique(lapply(x, class))) == 1L,
     "must have the same number of columns in each" = all(sapply(x, ncol)),
     "must have the same columns (order-and-name match)" =
-      length(unique(lapply(x, names))) == 1L
+      length(unique(lapply(x, names))) == 1L,
+    "must have the same table-level attributes (order-and-name match)" =
+      length(unique(lapply(x, function(.x) names(attributes(.x))))) == 1L
   )
 
   ## save classes
-  saved.class <- unlist(unique(lapply(x, class)))
+  saved.classes <- unlist(unique(lapply(x, class)))
+
   ## save 'flowstate' table-level attributes
   attr_names <- lapply(x, function(flowstate) {
     intersect(attributes_flowstate, names(attributes(flowstate)))
   })
   attr_names <- unlist(unique(attr_names))
 
-  saved.attributes <- lapply(x, function(flowstate) {
-    attr.list <- sapply(attr_names, function(a_nm) {
-      data.table::copy(attr(flowstate, a_nm))
-    })
-    ## identifier
-    id <- attr.list[['keywords']][['id.flowstate']]
-    ## add an identifier to 'parameters'
-    attr.list[['parameters']][, id.flowstate := id]
-    ## add an identifier to 'spill'
-    attr.list[['spill']][, id.flowstate := id]
-    return(attr.list)
-  })
+  ## collate ids
+  ids <- sapply(x, function(flowstate) attr(flowstate, 'id.flowstate'))
+  ids <- factor(unname(ids))
+
+  attrs <- sapply(attr_names, function(a_nm) {
+    if(a_nm == "id.flowstate"){
+      ids
+    }else if(a_nm == 'keywords'){
+      ## rowbind keywords
+      keywords <- lapply(x, function(flowstate) attr(flowstate, 'keywords'))
+      keywords <- data.table::rbindlist(keywords)
+    }else if(a_nm == 'parameters'){
+      ## unique parameters
+      parameters <- lapply(x, function(flowstate) attr(flowstate, 'parameters'))
+
+      if(length(unique(parameters)) == 1){
+        parameters <- unique(parameters)[[1]]
+      }else{
+        ##
+        parameters.diff <- function(parameters){
+          ##
+          arr.parameters <- simplify2array(lapply(parameters, as.matrix))
+
+          .diff <- apply(arr.parameters, c(1, 2), function(x) data.table::uniqueN(x) > 1)
+
+          coords.diff <- which(.diff, arr.ind = TRUE)
+
+          nm.N <- parameters[[1]][['N']][coords.diff[, "row"]]
+          j <- names(parameters[[1]])[coords.diff[, "col"]]
+
+          data.table::rbindlist(lapply(parameters, function(dt) {
+            dt[N %in% nm.N][, .SD, .SDcols = c("N", j)]
+          }))
+        }
+
+        pd <- parameters.diff(parameters)[, id.flowstate := ids]
+        nm.j <- setdiff(names(pd), c('N', 'id.flowstate'))
+        pd.keep <- pd[
+          ,
+          lapply(.SD, max),
+          .SDcols = setdiff(names(pd), c('N', 'id.flowstate')),
+          by = N
+        ]
+
+        parameters <- data.table::rbindlist(parameters)
+
+        for(nm.i in unique(pd.keep[['N']])){
+          for(j in nm.j){
+            data.table::set(
+              x = parameters,
+              i = parameters[, .I[N == nm.i]],
+              j = j,
+              value = pd.keep[[j]]
+            )
+          }
+        }
+
+        parameters <- unique(parameters)
+        data.table::setattr(parameters, 'diff', pd)
+      }
+    }else if(a_nm == 'spill'){
+      spill <- lapply(x, function(flowstate) attr(flowstate, 'spill'))
+
+      if(length(unique(spill)) == 1){
+        spill <- unique(spill)[[1]]
+      }else{
+        ##
+      }
+    }
+  }, simplify = F)
 
   ## rbind the main objects
-  ### preserves j-level attributes ('factor', 'cofactor')
+  ### preserves j-level attributes ('factor', 'cofactor', 'N', 'S', 'TYPE', etc.)
   ### strips table-level attributes
   xc <- data.table::rbindlist(x)
 
   ## restore classes
-  data.table::setattr(xc, 'class', saved.class)
+  data.table::setattr(xc, 'class', saved.classes)
 
   ## restore table-level attributes
-  for(a_nm in attr_names){
+  for(a_nm in names(attrs)){
     data.table::setattr(
       x = xc,
       name = a_nm,
-      value = data.table::rbindlist(lapply(saved.attributes, '[[', a_nm))
+      value = attrs[[a_nm]]
     )
   }
 
@@ -248,16 +357,28 @@ concatenate <- function(x){
 #' fs[, .N, by = id.flowstate]
 #' fs[, levels(id.flowstate)]
 #' attr(fs, 'keywords')[, levels(id.flowstate)]
-#' attr(fs, 'parameters')[, levels(id.flowstate)]
+#'
+#' # parameter differences
+#' attr(fs, 'parameters') |> attr(which = 'diff')
+#'
+#' plot(fs[, .(`FSC-A`, `SSC-A`, id.flowstate)], bins = 100)
 #'
 #' # three samples -- split
 #' fs.split <- split(fs)
 #' length(fs.split)
 #' names(fs.split)
 #' lapply(fs.split, function(fs) attr(fs, 'keywords')[, levels(id.flowstate)])
-#' lapply(fs.split, function(fs) attr(fs, 'parameters')[, levels(id.flowstate)])
+#'
+#' # parameter differences -- restored
+#' sapply(fs.split, function(fs) attr(fs, 'parameters')[N == "Time", R])
 #'
 #' fs.split[[1]][, .N, by = id.flowstate]
+#'
+#' # preserved j-level attributes
+#' names(attributes(fs.split[[1]][['BUV395-A']]))
+#'
+#' plot(fs.split[[1]][, .(`FSC-A`, `SSC-A`, id.flowstate)], bins = 100)
+#'
 split.flowstate <- function(
     x,
     f,
@@ -269,14 +390,7 @@ split.flowstate <- function(
   stopifnot(
     "must be a flowstate"= isa(x, 'flowstate'),
     "must be a concatenated flowstate (more than a single sample)" =
-      x[, length(levels(id.flowstate))] > 1,
-    "must have equal sample levels across attributes" = {
-      attr_names <- intersect(attributes_flowstate, names(attributes(x)))
-      res <- lapply(attr_names, function(a_nm){
-        attr(x, a_nm)[, levels(id.flowstate)]
-      })
-      c(res, x[, list(levels(id.flowstate))]) |> unique() |> length() == 1L
-    }
+      x[, length(levels(id.flowstate))] == length(attr(x, 'id.flowstate'))
   )
 
   ## save classes; save custom 'flowstate' table-level attributes
@@ -300,10 +414,31 @@ split.flowstate <- function(
     data.table::setattr(x, a_nm, NULL)
   }
 
-  ## split saved table-level attributes
-  attrs.split <- lapply(saved.attributes, function(dt.attr) {
-    split(dt.attr, by = "id.flowstate", drop = drop)
-  })
+  ## split parameters
+  parameters.split <- function(parameters){
+    parameters <- data.table::copy(parameters)
+    parameters.diff <- split(attr(parameters, 'diff'), by = 'id.flowstate')
+    data.table::setattr(parameters, 'diff', NULL)
+
+    lapply(parameters.diff, function(.diff) {
+      N <- unique(.diff[['N']])
+      nm.j <- setdiff(names(.diff), c('N', 'id.flowstate'))
+      for(nm.i in N){
+        for(j in nm.j){
+          data.table::set(
+            x = parameters,
+            i = parameters[, .I[N == nm.i]],
+            j = j,
+            value = .diff[[j]]
+          )
+        }
+      }
+
+      invisible(data.table::copy(parameters))
+    })
+  }
+
+  ps <- parameters.split(saved.attributes[['parameters']])
 
   ## dispatch to data.table split -- main object
   xs <- split(x, by = 'id.flowstate', drop = drop)
@@ -319,28 +454,35 @@ split.flowstate <- function(
       value = factor(dt[["id.flowstate"]])
     )
 
-    ## id-specific table-level attributes
-    for(a_nm in attr_names){
-      ## temporary reference (no copy) pointer
-      attr.id <- attrs.split[[a_nm]][[id]]
+    ## add identifier
+    data.table::setattr(
+      x = dt,
+      name = "id.flowstate",
+      value = id
+    )
 
-      ## drop levels in-place
-      ### edge-case protection using is.null
-      if (!is.null(attr.id)) {
-        data.table::set(
-          x = attr.id,
-          j = "id.flowstate",
-          value = factor(attr.id[["id.flowstate"]])
-        )
+    ## add keywords
+    data.table::setattr(
+      x = dt,
+      name = "keywords",
+      value = droplevels(saved.attributes[['keywords']][id.flowstate == id])
+    )
+
+    ## add parameters
+    data.table::setattr(
+      x = dt,
+      name = "parameters",
+      value = ps[[id]]
+    )
+
+    ## add spill
+    data.table::setattr(
+      x = dt,
+      name = "spill",
+      value = if(!"diff" %in% names(attributes(saved.attributes$spill))){
+        data.table::copy(saved.attributes$spill)
       }
-
-      ## set id-specific attribute
-      data.table::setattr(
-        x = dt,
-        name = a_nm,
-        value = attr.id
-      )
-    }
+    )
 
     ## restore classes
     data.table::setattr(dt, 'class', saved.classes)
@@ -353,7 +495,7 @@ split.flowstate <- function(
 #' @title Update the column names of a `flowstate`
 #'
 #' @param flowstate A `flowstate` object as returned from [flowstate].
-#' @param type Character string -- one of `"S"` or `"N"` (default `"S"`); column names in the `flowstate` will be updated to match their respective `"$P#S"` or `"$P#N"` values as encoded in `parameters` (see `attr(flowstate, 'parameters)`).
+#' @param name.type Character string -- one of `"S"` or `"N"` (default `"S"`); column names in the `flowstate` will be updated to match their respective `"$P#S"` or `"$P#N"` values as encoded in their j-level attributes (e.g., `unlist(lapply(flowstate, attr, 'S'))`).
 #'
 #' @returns UPDATES BY REFERENCE and invisibly returns `flowstate`.
 #' @export
@@ -367,18 +509,21 @@ split.flowstate <- function(
 #'
 #' # 'P#N' names
 #' names(fs)
+#' names.N <- names(fs)
 #'
 #' names_flowstate(fs, 'S')
 #'
 #' # 'P#S' names
 #' names(fs)
+#' names(attr(fs, 'spill'))
 #'
 #' # revert back to 'P#N' names
 #'
 #' names_flowstate(fs, 'N')
-#' names(fs)
+#' all(names(fs) == names.N)
+#' names(attr(fs, 'spill'))
 #'
-names_flowstate <- function(flowstate, type = c("S", "N")){
+names_flowstate <- function(flowstate, name.type = c("S", "N")){
   ## class check
   if (!is.flowstate(flowstate)) {
     stop("Object must be of class 'flowstate'.", call. = FALSE)
@@ -386,30 +531,37 @@ names_flowstate <- function(flowstate, type = c("S", "N")){
   ## conditional -- raw files do not have '$P#S'
   if(!'S' %in% names(attr(flowstate, 'parameters'))){
     ## silently exit the function if 'S' is not in 'parameters'
-    return(invisible(NULL))
+    return(invisible(flowstate))
   }else{
-    ## for setting names, access 'parameters' attribute
-    parameters <- data.table::copy(attr(flowstate, 'parameters'))
+    ## match argument
+    name.type <- match.arg(name.type)
+    ## recover j-level attributes: 'N' and 'S'
+    j.attrs <- sapply(c('N', 'S'), function(j.attr) {
+      res <- unlist(lapply(flowstate, attr, which = j.attr, exact = TRUE))
+      res[!is.na(res)]
+    }, simplify = F)
+    ## set names
+    data.table::setnames(
+      x = flowstate,
+      old = names(j.attrs[[name.type]]),
+      new = j.attrs[[name.type]]
+    )
+    if('spill' %in% names(attributes(flowstate))){
+      ## recover j-level attributes: 'N' and 'S'
+      j.attrs <- sapply(c('N', 'S'), function(j.attr) {
+        res <- unlist(lapply(attr(flowstate, 'spill'), attr, which = j.attr, exact = TRUE))
+        res[!is.na(res)]
+      }, simplify = F)
+      ## set names
+      data.table::setnames(
+        x = attr(flowstate, 'spill'),
+        old = names(j.attrs[[name.type]]),
+        new = j.attrs[[name.type]]
+      )
+    }
   }
-  ## N <--> S
-  parameters.NS <- parameters[
-    ,
-    .SD,
-    .SDcols = intersect(names(parameters), c('N', 'S'))
-  ] |> unique()
   ##
-  name.type <- switch(
-    match.arg(type),
-    S = c('N', 'S'),
-    N = c('S', 'N')
-  )
-  ##
-  data.table::setnames(
-    x = flowstate,
-    old = parameters.NS[!is.na(S)][[name.type[1]]],
-    new = parameters.NS[!is.na(S)][[name.type[2]]],
-    skip_absent = T
-  )
+  invisible(flowstate)
 }
 
 #' @title Transform linear fluorescence values using the inverse hyperbolic sine (asinh)
@@ -449,6 +601,7 @@ names_flowstate <- function(flowstate, type = c("S", "N")){
 #'
 #' # linear values
 #' head(fs[['CD3']])
+#' linear <- head(fs[['CD3']])
 #'
 #' # transform a specific parameter
 #' transform_flowstate(fs, cofactor = c("CD3" = 5000))
@@ -459,6 +612,7 @@ names_flowstate <- function(flowstate, type = c("S", "N")){
 #' # inverse
 #' transform_flowstate(fs, inverse = TRUE)
 #' head(fs[['CD3']])
+#' all.equal(head(fs[['CD3']]), linear)
 #'
 #' # a demonstration of the effect of varying cofactors
 #' marker <- 'CD3'
@@ -589,7 +743,7 @@ transform_flowstate <- function(
 #' plot(fs[id.flowstate == levels(id.flowstate)[1], .(CD3, id.flowstate)])
 #'
 #' # data.table subset; two parameters returns a hex-binned bivariate plot
-#' plot(fs[, .(CD3, Viability)])
+#' plot(fs[, .(CD3, Viability)], bins = 100)
 #' # faceted-by individual samples with reduced bins
 #' plot(fs[, .(CD3, Viability, id.flowstate)], bins = 100)
 #'
@@ -605,6 +759,10 @@ plot.flowstate <- function(
   vars <- vars <- split(names(vars), vars)
 
   cols.numeric <- length(vars[['numeric']])
+  cols.facet <- unlist(vars[setdiff(names(vars), "numeric")])
+  if(!is.null(cols.facet)){
+    cols.facet <- cols.facet[order(cols.facet == "id.flowstate", cols.facet)]
+  }
   ##
   if(cols.numeric == 1){
     p <- ggplot2::ggplot(
@@ -612,8 +770,14 @@ plot.flowstate <- function(
       mapping = ggplot2::aes(x = .data[[vars[['numeric']]]])
     )
     p <- p + ggplot2::geom_density()
-    if("factor" %in% names(vars) && length(vars[['factor']]) == 1){
-      p <- p + ggplot2::aes(color = .data[[vars[['factor']]]])
+    if(!is.null(cols.facet)){
+      for(i in seq_along(cols.facet)){
+        if(i == 1){
+          p <- p + ggplot2::aes(color = .data[[cols.facet[i]]])
+        }else if(i == 2){
+          p <- p + ggplot2::facet_wrap(cols.facet[i])
+        }
+      }
     }
   }
   if(cols.numeric >= 2){
@@ -634,8 +798,8 @@ plot.flowstate <- function(
         limits = limits,
         oob = scales::squish
       )
-    if("factor" %in% names(vars) && length(vars[['factor']]) == 1){
-      p <- p + ggplot2::facet_wrap(vars[['factor']])
+    if(!is.null(cols.facet)){
+      p <- p + ggplot2::facet_wrap(cols.facet)
     }
   }
   ##

@@ -65,7 +65,7 @@ keywords_required <- c(
   "$NEXTDATA", "$PAR", "$PnB", "$PnE", "$PnN", "$PnR", "$TOT"
 )
 
-attributes_flowstate <- c('keywords', 'parameters', 'spill')
+attributes_flowstate <- c('id.flowstate', 'keywords', 'parameters', 'spill')
 attributes_flowstate_j <- c('transformed')
 
 ## add keywords related to originality/modification
@@ -192,6 +192,13 @@ strip_flowstate <- function(flowstate, j, attr.name){
   }
 
   invisible(flowstate)
+}
+
+attrs_NS <- function(object){
+  sapply(c('N', 'S'), function(j.attr) {
+    res <- unlist(lapply(object, attr, which = j.attr, exact = TRUE))
+    res[!is.na(res)]
+  }, simplify = F)
 }
 
 nxn <- function(x){

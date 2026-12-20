@@ -32,10 +32,12 @@ names_flowstate(fs, 'S')
 
 # 'P#S' names
 names(fs)
+names(attr(fs, 'spill'))
 
 # revert back to 'P#N' names
 
 names_flowstate(fs, 'N')
 all(names(fs) == names.N)
+names(attr(fs, 'spill'))
 
 }

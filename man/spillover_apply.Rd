@@ -54,6 +54,7 @@ plot(fs[, .(CD4, CD8)], bins = 100) +
 # return data values to original state by decompensating
 spillover_apply(fs, decompensate = TRUE)
 
-plot(fs, CD4, CD8) + ggplot2::labs(title = "Over-compensated")
+plot(fs[, .(CD4, CD8)], bins = 100) +
+  ggplot2::labs(title = "Decompensated -- Original Values")
 
 }

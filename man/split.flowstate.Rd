@@ -34,18 +34,26 @@ fs <- flowstate(fcs.file.paths, concatenate = TRUE)
 fs[, .N, by = id.flowstate]
 fs[, levels(id.flowstate)]
 attr(fs, 'keywords')[, levels(id.flowstate)]
-attr(fs, 'parameters')[, levels(id.flowstate)]
+
+# parameter differences
+attr(fs, 'parameters') |> attr(which = 'diff')
+
+plot(fs[, .(`FSC-A`, `SSC-A`, id.flowstate)], bins = 100)
 
 # three samples -- split
 fs.split <- split(fs)
 length(fs.split)
 names(fs.split)
 lapply(fs.split, function(fs) attr(fs, 'keywords')[, levels(id.flowstate)])
-lapply(fs.split, function(fs) attr(fs, 'parameters')[, levels(id.flowstate)])
+
+# parameter differences -- restored
+sapply(fs.split, function(fs) attr(fs, 'parameters')[N == "Time", R])
 
 fs.split[[1]][, .N, by = id.flowstate]
 
 # preserved j-level attributes
 names(attributes(fs.split[[1]][['BUV395-A']]))
+
+plot(fs.split[[1]][, .(`FSC-A`, `SSC-A`, id.flowstate)], bins = 100)
 
 }

@@ -26,167 +26,180 @@ spillover.update.external <- function(flowstate, spillover.flowjo.path.csv){
     )
   }
 }
-#' @title Update the values of `flowstate[['spill']]`
+#' @title Update the values of `spill` (`flowstate` table-level attribute)
 #'
-#' @param flowstate A flowstate object as returned from [read.flowstate].
-#' @param i Variable (unquoted).
-#' @param j Variable (unquoted).
+#' @param flowstate A `flowstate` object as returned from [flowstate].
+#' @param i Character string -- row; must match to a name in  `names(attr('flowstate', 'spill'))`.
+#' @param j Character string -- column; must match to a name in  `names(attr('flowstate', 'spill'))`.
 #' @param value Numeric; correction value to be used during compensation.
 #'
 #' @returns UPDATES BY REFERENCE:
-#' \itemize{
-#'    \item `flowstate[['spill']]`; updates `[i, j]` with the defined correction value.
-#' }
+#'
+#' | Object | &nbsp;&nbsp;&nbsp; | In-place Assignment |
+#' | :- | :- | :- |
+#' | `spill` (table-level attribute) | | updates `spill[i, j]` with the defined correction value. |
 #'
 #' Invisibly returns `flowstate`.
+#'
 #' @export
 #'
 #' @examples
+#'
 #' fcs.file.paths <- system.file("extdata", package = "flowstate") |>
 #' list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
 #'
-#' #read all .fcs files as flowstate objects; concatenate into a single object
-#' fs <- read.flowstate(
-#'   fcs.file.paths,
-#'   colnames.type = "S",
-#'   concatenate = TRUE
-#' )
+#' # read multiple .fcs file as a concatenate
+#' fs <- flowstate(fcs.file.paths, concatenate = TRUE)
+#' names_flowstate(fs)
 #'
-#' #row index; CD4 vs CD8
-#' index <- which(names(fs$spill) %in% c('CD4', 'CD8'))
-#' fs$spill[index, .(CD4, CD8)]
+#' # indices (i and j)
+#' i <- "CD4"
+#' j <- "CD8"
 #'
-#' #update a spill value
-#' spillover.update.value(fs, i = CD8, j = CD4, value = 0.03)
+#' # original value
+#' spill <- attr(fs, 'spill')
+#' spill[which(names(spill) == i)][[j]]
 #'
-#' fs$spill[index, .(CD4, CD8)]
+#' # update the indexed value
+#' spillover_update.value(fs, i, j, value = 0.03)
 #'
-spillover.update.value <- function(flowstate, i, j, value){
-  i.char <- deparse(substitute(i))
-  j.char <- deparse(substitute(j))
-  vec.i <- sapply(c(i.char, j.char), function(x) {
-    which(names(flowstate$spill) %in% x)
-  })
-  for(i in names(vec.i)){
-    l <- length(vec.i[[i]])
-    if(l != 1){
-      stop(
-        sprintf(
-          "Indexing for %s returned %s results; is %s found/unique in [['spill']]?",
-          i, l, i
-        )
-      )
-    }
-  }
+#' # updated value (in place assignment)
+#' attr(fs, 'spill')[which(names(spill) == i)][[j]]
+#'
+spillover_update.value <- function(flowstate, i, j, value){
+  ## check object for class and 'spill
+  stopifnot(
+    isa(flowstate, "flowstate"),
+    'spill' %in% names(attributes(flowstate)),
+    all(c(i, j) %in% names(attr(flowstate, 'spill')))
+  )
+
+  spill <- attr(flowstate, 'spill', exact = TRUE)
+
   ##
   data.table::set(
-    x = flowstate$spill,
-    i = vec.i[1],
-    j = vec.i[2],
+    x = spill,
+    i = which(names(spill) == i),
+    j = j,
     value = value
   )
 }
 
-#' @title Compensate `flowstate[['data']]` using values stored in `flowstate[['spill']]`
+#' @title Compensate `flowstate` using values stored in `spill`
 #'
-#' @param flowstate A flowstate object as returned from [read.flowstate].
+#' @param flowstate A `flowstate` object as returned from [flowstate].
 #' @param decompensate Logical; if `TRUE`, will return data values to their original state.
 #'
 #' @returns UPDATES BY REFERENCE:
-#' \itemize{
-#'    \item `flowstate[['data']]`; applies compensation to data using values stored in spill.
-#' }
+#'
+#' | Object | &nbsp;&nbsp;&nbsp; | In-place Assignment |
+#' | :- | :- | :- |
+#' | `flowstate` | | applies compensation to data using values stored in `spill` |
 #'
 #' Invisibly returns `flowstate`.
+#'
 #' @export
 #'
 #' @examples
+#'
 #' fcs.file.paths <- system.file("extdata", package = "flowstate") |>
 #' list.files(full.names = TRUE, pattern = "BLOCK.*.fcs")
 #'
-#' #read all .fcs files as flowstates; concatenate into a single object
-#' fs <- read.flowstate(
-#'   fcs.file.paths,
-#'   colnames.type = "S",
-#'   concatenate = TRUE
-#' )
+#' # read multiple .fcs file as a concatenate
+#' fs <- flowstate(fcs.file.paths, concatenate = TRUE)
+#' names_flowstate(fs)
 #'
-#' #transform
-#' flowstate.transform(fs, c('CD4', 'CD8'))
+#' # transform
+#' transform_flowstate(fs)
 #'
-#' #row index; CD4 vs CD8
-#' index <- which(names(fs$spill) %in% c('CD4', 'CD8'))
+#' # over-compensated data
+#' plot(fs[, .(CD4, CD8)], bins = 100) +
+#'   ggplot2::labs(title = "Over-compensated")
 #'
-#' #update a spill value
-#' spillover.update.value(fs, CD8, CD4, 0.03)
+#' # update a spill value
+#' spillover_update.value(fs, "CD8", "CD4", 0.03)
 #'
-#' #over-compensated data
-#' plot(fs, CD4, CD8) + ggplot2::labs(title = "Over-compensated")
+#' # apply compensation
+#' attr(fs, 'spill') |> attr('applied')
+#' spillover_apply(fs)
+#' attr(fs, 'spill') |> attr('applied')
 #'
-#' #apply compensation
-#' spillover.apply(fs)
+#' # compensated data
+#' plot(fs[, .(CD4, CD8)], bins = 100) +
+#'   ggplot2::labs(title = "Compensated")
 #'
-#' #compensated data
-#' plot(fs, CD4, CD8) + ggplot2::labs(title = "Compensated")
+#' # return data values to original state by decompensating
+#' spillover_apply(fs, decompensate = TRUE)
 #'
-#' #return data values to original state by decompensating
-#' spillover.apply(fs, decompensate = TRUE)
+#' plot(fs[, .(CD4, CD8)], bins = 100) +
+#'   ggplot2::labs(title = "Decompensated -- Original Values")
 #'
-#' plot(fs, CD4, CD8) + ggplot2::labs(title = "Over-compensated")
-#'
-spillover.apply <- function(flowstate, decompensate = FALSE){
-  if(attr(flowstate$spill, 'applied') & isFALSE(decompensate)){
+spillover_apply <- function(flowstate, decompensate = FALSE){
+  ##
+  stopifnot(
+    isa(flowstate, "flowstate"),
+    !is.null(attr(flowstate, "spill", exact = TRUE))
+  )
+
+  ##
+  spill <- data.table::copy(attr(flowstate, 'spill'))
+  applied <- attr(spill, 'applied')
+
+  if(applied && isFALSE(decompensate)){
     stop("Spillover has already been applied.")
   }
-  spill.index <- sapply(c(1, 2), function(margin) {
-    which(apply(flowstate$spill, margin, function(x) {
-      any(x != 0 & x != 1 & x != 1E-6)
-    }))
-  }) |> Reduce(f = union, x = _) |> sort()
-  spill.index <- names(flowstate$spill)[spill.index]
-  ##
-  flowstate.transform.inverse(flowstate, j = spill.index)
-  ##
-  spill.mat <- as.matrix(
-    flowstate$spill[
-      i = which(colnames(flowstate$spill) %in% spill.index),
-      j = .SD,
-      .SDcols = spill.index
-    ]
+
+  spill <- as.matrix(spill)
+
+  spill.index <- (
+    which(spill != 0 & spill != 1 & spill != 1E-6, arr.ind = TRUE)
+    |> as.vector()
+    |> unique()
+    |> sort()
   )
-  ## preserve attributes;
-  ## had to use the sapply with direct indexing to also preserve attribute names
-  attributes.preserved <- sapply(spill.index, function(j){
-    attributes(flowstate$data[[j]])
+
+  spill <- spill[spill.index, spill.index]
+
+  ##
+  transform_flowstate(flowstate, inverse = T)
+
+  ## preserve j-level attributes
+  attributes.j <- sapply(colnames(spill), function(j) {
+    attributes(flowstate[[j]])
   }, simplify = F)
-  ## losing attributes here...
-  flowstate$data[
+
+  ## compensate; matrix multiplication
+  flowstate[
     ,
-    (spill.index) := as.data.frame(as.matrix(.SD) %*% if(decompensate){
-      spill.mat
+    (colnames(spill)) := as.data.frame(as.matrix(.SD) %*% if(decompensate){
+      spill
     }else{
-      solve(spill.mat)
+      solve(spill)
     }),
-    .SDcols = spill.index
+    .SDcols = colnames(spill)
   ]
-  ## add them back...
-  for(j in spill.index){
-    for(n in names(attributes.preserved[[j]])){
+
+  ## restore j-level attributes
+  for(j in names(attributes.j)){
+    for(a_nm in names(attributes.j[[j]])){
       data.table::setattr(
-        x = flowstate$data[[j]],
-        name = n,
-        value = attributes.preserved[[j]][[n]]
+        x = flowstate[[j]],
+        name = a_nm,
+        value = attributes.j[[j]][[a_nm]]
       )
     }
   }
+
   ##
-  flowstate.transform(flowstate, j = spill.index)
+  transform_flowstate(flowstate)
+
   ##
-  if(decompensate){
-    data.table::setattr(flowstate$spill, name = "applied", value = FALSE)
-  }else{
-    data.table::setattr(flowstate$spill, name = "applied", value = TRUE)
-  }
+  data.table::setattr(
+    x = attr(flowstate, 'spill'),
+    name = 'applied',
+    value = ifelse(decompensate, FALSE, TRUE)
+  )
+
   ##
   invisible(flowstate)
 }
